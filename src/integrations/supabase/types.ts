@@ -14,13 +14,184 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      class_sessions: {
+        Row: {
+          class_type: string
+          created_at: string
+          day: string
+          end_time: string
+          id: string
+          start_time: string
+          subject_id: string
+        }
+        Insert: {
+          class_type?: string
+          created_at?: string
+          day: string
+          end_time: string
+          id?: string
+          start_time: string
+          subject_id: string
+        }
+        Update: {
+          class_type?: string
+          created_at?: string
+          day?: string
+          end_time?: string
+          id?: string
+          start_time?: string
+          subject_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "class_sessions_subject_id_fkey"
+            columns: ["subject_id"]
+            isOneToOne: false
+            referencedRelation: "subjects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      grades: {
+        Row: {
+          assignment_name: string
+          created_at: string
+          date: string
+          id: string
+          max_score: number | null
+          notes: string | null
+          score: number | null
+          subject_id: string
+        }
+        Insert: {
+          assignment_name: string
+          created_at?: string
+          date?: string
+          id?: string
+          max_score?: number | null
+          notes?: string | null
+          score?: number | null
+          subject_id: string
+        }
+        Update: {
+          assignment_name?: string
+          created_at?: string
+          date?: string
+          id?: string
+          max_score?: number | null
+          notes?: string | null
+          score?: number | null
+          subject_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "grades_subject_id_fkey"
+            columns: ["subject_id"]
+            isOneToOne: false
+            referencedRelation: "subjects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          created_at: string
+          email: string | null
+          id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          email?: string | null
+          id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          email?: string | null
+          id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      subjects: {
+        Row: {
+          attended_classes: number
+          code: string
+          color: string
+          created_at: string
+          credits: number
+          id: string
+          name: string
+          total_classes: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          attended_classes?: number
+          code: string
+          color?: string
+          created_at?: string
+          credits?: number
+          id?: string
+          name: string
+          total_classes?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          attended_classes?: number
+          code?: string
+          color?: string
+          created_at?: string
+          credits?: number
+          id?: string
+          name?: string
+          total_classes?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_settings: {
+        Row: {
+          created_at: string
+          id: string
+          semester_end_date: string | null
+          semester_start_date: string | null
+          semester_weeks: number
+          target_percentage: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          semester_end_date?: string | null
+          semester_start_date?: string | null
+          semester_weeks?: number
+          target_percentage?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          semester_end_date?: string | null
+          semester_start_date?: string | null
+          semester_weeks?: number
+          target_percentage?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      get_subject_owner: { Args: { subject_uuid: string }; Returns: string }
     }
     Enums: {
       [_ in never]: never
