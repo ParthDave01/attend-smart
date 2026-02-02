@@ -1,64 +1,9 @@
-import { useState, useCallback, useMemo } from 'react';
-import { Subject, UserSettings, ClassSession, DayOfWeek, ClassType, SUBJECT_COLORS } from '@/types/attendance';
-import { calculateSubjectStats, calculateOverallAttendance, calculateTotalBunkableClasses, generateId } from '@/lib/attendance-utils';
-
-// Sample data for demonstration
-const SAMPLE_SUBJECTS: Subject[] = [
-  {
-    id: '1',
-    name: 'Mathematics',
-    code: 'MATH101',
-    credits: 4,
-    color: SUBJECT_COLORS[0],
-    totalClasses: 30,
-    attendedClasses: 24,
-    sessions: [
-      { id: 's1', subjectId: '1', day: 'Monday', startTime: '09:00', endTime: '10:00', classType: 'Lecture' },
-      { id: 's2', subjectId: '1', day: 'Wednesday', startTime: '09:00', endTime: '10:00', classType: 'Lecture' },
-      { id: 's3', subjectId: '1', day: 'Friday', startTime: '09:00', endTime: '10:00', classType: 'Lecture' },
-      { id: 's4', subjectId: '1', day: 'Saturday', startTime: '10:00', endTime: '11:00', classType: 'Tutorial' },
-    ],
-  },
-  {
-    id: '2',
-    name: 'Physics',
-    code: 'PHY101',
-    credits: 4,
-    color: SUBJECT_COLORS[1],
-    totalClasses: 24,
-    attendedClasses: 20,
-    sessions: [
-      { id: 's5', subjectId: '2', day: 'Tuesday', startTime: '11:00', endTime: '12:00', classType: 'Lecture' },
-      { id: 's6', subjectId: '2', day: 'Thursday', startTime: '11:00', endTime: '12:00', classType: 'Lecture' },
-      { id: 's7', subjectId: '2', day: 'Friday', startTime: '14:00', endTime: '16:00', classType: 'Lab' },
-    ],
-  },
-  {
-    id: '3',
-    name: 'Computer Science',
-    code: 'CS101',
-    credits: 3,
-    color: SUBJECT_COLORS[2],
-    totalClasses: 20,
-    attendedClasses: 18,
-    sessions: [
-      { id: 's8', subjectId: '3', day: 'Monday', startTime: '14:00', endTime: '15:00', classType: 'Lecture' },
-      { id: 's9', subjectId: '3', day: 'Wednesday', startTime: '14:00', endTime: '16:00', classType: 'Lab' },
-    ],
-  },
-  {
-    id: '4',
-    name: 'English',
-    code: 'ENG101',
-    credits: 2,
-    color: SUBJECT_COLORS[3],
-    totalClasses: 15,
-    attendedClasses: 10,
-    sessions: [
-      { id: 's10', subjectId: '4', day: 'Tuesday', startTime: '09:00', endTime: '10:00', classType: 'Lecture' },
-    ],
-  },
-];
+import { useState, useCallback, useMemo, useEffect } from 'react';
+import { Subject, UserSettings, ClassSession, DayOfWeek, SUBJECT_COLORS } from '@/types/attendance';
+import { calculateSubjectStats, calculateOverallAttendance, calculateTotalBunkableClasses } from '@/lib/attendance-utils';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { toast } from 'sonner';
 
 const DEFAULT_SETTINGS: UserSettings = {
   targetPercentage: 75,
@@ -68,8 +13,96 @@ const DEFAULT_SETTINGS: UserSettings = {
 };
 
 export function useAttendance() {
-  const [subjects, setSubjects] = useState<Subject[]>(SAMPLE_SUBJECTS);
+  const { user } = useAuth();
+  const [subjects, setSubjects] = useState<Subject[]>([]);
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [loading, setLoading] = useState(true);
+
+  // Load subjects from database
+  useEffect(() => {
+    if (!user) {
+      setSubjects([]);
+      setLoading(false);
+      return;
+    }
+
+    loadSubjects();
+    loadSettings();
+  }, [user]);
+
+  const loadSubjects = async () => {
+    if (!user) return;
+
+    try {
+      const { data: subjectsData, error: subjectsError } = await supabase
+        .from('subjects')
+        .select('*')
+        .eq('user_id', user.id);
+
+      if (subjectsError) throw subjectsError;
+
+      if (subjectsData) {
+        // Load sessions for each subject
+        const subjectsWithSessions = await Promise.all(
+          subjectsData.map(async (subject) => {
+            const { data: sessionsData } = await supabase
+              .from('class_sessions')
+              .select('*')
+              .eq('subject_id', subject.id);
+
+            return {
+              id: subject.id,
+              name: subject.name,
+              code: subject.code,
+              credits: subject.credits,
+              color: subject.color,
+              totalClasses: subject.total_classes,
+              attendedClasses: subject.attended_classes,
+              sessions: (sessionsData || []).map((s) => ({
+                id: s.id,
+                subjectId: s.subject_id,
+                day: s.day as DayOfWeek,
+                startTime: s.start_time,
+                endTime: s.end_time,
+                classType: s.class_type as 'Lecture' | 'Lab' | 'Tutorial',
+              })),
+            };
+          })
+        );
+
+        setSubjects(subjectsWithSessions);
+      }
+    } catch (error) {
+      console.error('Error loading subjects:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadSettings = async () => {
+    if (!user) return;
+
+    try {
+      const { data, error } = await supabase
+        .from('user_settings')
+        .select('*')
+        .eq('user_id', user.id)
+        .single();
+
+      if (error && error.code !== 'PGRST116') throw error;
+
+      if (data) {
+        setSettings({
+          targetPercentage: data.target_percentage,
+          semesterWeeks: data.semester_weeks,
+          semesterStartDate: data.semester_start_date || DEFAULT_SETTINGS.semesterStartDate,
+          semesterEndDate: data.semester_end_date || DEFAULT_SETTINGS.semesterEndDate,
+        });
+      }
+    } catch (error) {
+      console.error('Error loading settings:', error);
+    }
+  };
 
   // Calculate stats for all subjects
   const subjectStats = useMemo(() => {
@@ -91,78 +124,218 @@ export function useAttendance() {
   );
 
   // Add a new subject
-  const addSubject = useCallback((
+  const addSubject = useCallback(async (
     name: string,
     code: string,
     credits: number,
     sessions: Omit<ClassSession, 'id' | 'subjectId'>[]
   ) => {
-    const subjectId = generateId();
+    if (!user) return null;
+
     const colorIndex = subjects.length % SUBJECT_COLORS.length;
     
-    const newSubject: Subject = {
-      id: subjectId,
-      name,
-      code,
-      credits,
-      color: SUBJECT_COLORS[colorIndex],
-      totalClasses: 0,
-      attendedClasses: 0,
-      sessions: sessions.map((s, index) => ({
-        ...s,
-        id: `${subjectId}-s${index}`,
-        subjectId,
-      })),
-    };
-    
-    setSubjects(prev => [...prev, newSubject]);
-    return newSubject;
-  }, [subjects.length]);
+    try {
+      // Insert subject
+      const { data: subjectData, error: subjectError } = await supabase
+        .from('subjects')
+        .insert({
+          user_id: user.id,
+          name,
+          code,
+          credits,
+          color: SUBJECT_COLORS[colorIndex],
+          total_classes: 0,
+          attended_classes: 0,
+        })
+        .select()
+        .single();
+
+      if (subjectError) throw subjectError;
+
+      // Insert sessions
+      if (subjectData && sessions.length > 0) {
+        const { error: sessionsError } = await supabase
+          .from('class_sessions')
+          .insert(
+            sessions.map((s) => ({
+              subject_id: subjectData.id,
+              day: s.day,
+              start_time: s.startTime,
+              end_time: s.endTime,
+              class_type: s.classType,
+            }))
+          );
+
+        if (sessionsError) throw sessionsError;
+      }
+
+      // Reload subjects
+      await loadSubjects();
+      return subjectData;
+    } catch (error) {
+      console.error('Error adding subject:', error);
+      toast.error('Failed to add subject');
+      return null;
+    }
+  }, [user, subjects.length]);
+
+  // Update a subject
+  const updateSubject = useCallback(async (
+    subjectId: string,
+    updates: { name?: string; code?: string; credits?: number }
+  ) => {
+    if (!user) return false;
+
+    try {
+      const { error } = await supabase
+        .from('subjects')
+        .update(updates)
+        .eq('id', subjectId);
+
+      if (error) throw error;
+
+      // Update local state
+      setSubjects(prev => prev.map(s => 
+        s.id === subjectId ? { ...s, ...updates } : s
+      ));
+      
+      return true;
+    } catch (error) {
+      console.error('Error updating subject:', error);
+      toast.error('Failed to update subject');
+      return false;
+    }
+  }, [user]);
 
   // Remove a subject
-  const removeSubject = useCallback((subjectId: string) => {
-    setSubjects(prev => prev.filter(s => s.id !== subjectId));
-  }, []);
+  const removeSubject = useCallback(async (subjectId: string) => {
+    if (!user) return false;
+
+    try {
+      const { error } = await supabase
+        .from('subjects')
+        .delete()
+        .eq('id', subjectId);
+
+      if (error) throw error;
+
+      setSubjects(prev => prev.filter(s => s.id !== subjectId));
+      return true;
+    } catch (error) {
+      console.error('Error removing subject:', error);
+      toast.error('Failed to remove subject');
+      return false;
+    }
+  }, [user]);
 
   // Mark attendance (increment attended and total)
-  const markAttendance = useCallback((subjectId: string, attended: boolean) => {
-    setSubjects(prev => prev.map(subject => {
-      if (subject.id === subjectId) {
-        return {
-          ...subject,
-          totalClasses: subject.totalClasses + 1,
-          attendedClasses: attended ? subject.attendedClasses + 1 : subject.attendedClasses,
-        };
-      }
-      return subject;
-    }));
-  }, []);
+  const markAttendance = useCallback(async (subjectId: string, attended: boolean) => {
+    if (!user) return false;
+
+    const subject = subjects.find(s => s.id === subjectId);
+    if (!subject) return false;
+
+    try {
+      const { error } = await supabase
+        .from('subjects')
+        .update({
+          total_classes: subject.totalClasses + 1,
+          attended_classes: attended ? subject.attendedClasses + 1 : subject.attendedClasses,
+        })
+        .eq('id', subjectId);
+
+      if (error) throw error;
+
+      // Update local state
+      setSubjects(prev => prev.map(s => {
+        if (s.id === subjectId) {
+          return {
+            ...s,
+            totalClasses: s.totalClasses + 1,
+            attendedClasses: attended ? s.attendedClasses + 1 : s.attendedClasses,
+          };
+        }
+        return s;
+      }));
+
+      return true;
+    } catch (error) {
+      console.error('Error marking attendance:', error);
+      return false;
+    }
+  }, [user, subjects]);
 
   // Undo last attendance mark
-  const undoAttendance = useCallback((subjectId: string, wasAttended: boolean) => {
-    setSubjects(prev => prev.map(subject => {
-      if (subject.id === subjectId && subject.totalClasses > 0) {
-        return {
-          ...subject,
-          totalClasses: subject.totalClasses - 1,
-          attendedClasses: wasAttended 
+  const undoAttendance = useCallback(async (subjectId: string, wasAttended: boolean) => {
+    if (!user) return false;
+
+    const subject = subjects.find(s => s.id === subjectId);
+    if (!subject || subject.totalClasses <= 0) return false;
+
+    try {
+      const { error } = await supabase
+        .from('subjects')
+        .update({
+          total_classes: subject.totalClasses - 1,
+          attended_classes: wasAttended 
             ? Math.max(0, subject.attendedClasses - 1) 
             : subject.attendedClasses,
-        };
-      }
-      return subject;
-    }));
-  }, []);
+        })
+        .eq('id', subjectId);
+
+      if (error) throw error;
+
+      setSubjects(prev => prev.map(s => {
+        if (s.id === subjectId && s.totalClasses > 0) {
+          return {
+            ...s,
+            totalClasses: s.totalClasses - 1,
+            attendedClasses: wasAttended 
+              ? Math.max(0, s.attendedClasses - 1) 
+              : s.attendedClasses,
+          };
+        }
+        return s;
+      }));
+
+      return true;
+    } catch (error) {
+      console.error('Error undoing attendance:', error);
+      return false;
+    }
+  }, [user, subjects]);
 
   // Update target percentage
-  const updateTargetPercentage = useCallback((target: number) => {
+  const updateTargetPercentage = useCallback(async (target: number) => {
+    if (!user) return;
+
     setSettings(prev => ({ ...prev, targetPercentage: target }));
-  }, []);
+
+    try {
+      await supabase
+        .from('user_settings')
+        .update({ target_percentage: target })
+        .eq('user_id', user.id);
+    } catch (error) {
+      console.error('Error updating target percentage:', error);
+    }
+  }, [user]);
 
   // Update semester weeks
-  const updateSemesterWeeks = useCallback((weeks: number) => {
+  const updateSemesterWeeks = useCallback(async (weeks: number) => {
+    if (!user) return;
+
     setSettings(prev => ({ ...prev, semesterWeeks: weeks }));
-  }, []);
+
+    try {
+      await supabase
+        .from('user_settings')
+        .update({ semester_weeks: weeks })
+        .eq('user_id', user.id);
+    } catch (error) {
+      console.error('Error updating semester weeks:', error);
+    }
+  }, [user]);
 
   // Get sessions for a specific day
   const getSessionsForDay = useCallback((day: DayOfWeek) => {
@@ -190,12 +363,15 @@ export function useAttendance() {
     subjectStats,
     overallAttendance,
     totalBunkable,
+    loading,
     addSubject,
+    updateSubject,
     removeSubject,
     markAttendance,
     undoAttendance,
     updateTargetPercentage,
     updateSemesterWeeks,
     getSessionsForDay,
+    refreshSubjects: loadSubjects,
   };
 }

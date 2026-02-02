@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useAttendance } from '@/hooks/useAttendance';
 import { Header } from '@/components/Header';
@@ -7,7 +8,9 @@ import { TargetSelector } from '@/components/TargetSelector';
 import { TimetableView } from '@/components/TimetableView';
 import { AttendanceChart } from '@/components/AttendanceChart';
 import { AddSubjectDialog } from '@/components/AddSubjectDialog';
+import { GradesDialog } from '@/components/GradesDialog';
 import { toast } from 'sonner';
+import { Loader2 } from 'lucide-react';
 
 const Index = () => {
   const {
@@ -16,47 +19,88 @@ const Index = () => {
     subjectStats,
     overallAttendance,
     totalBunkable,
+    loading,
     addSubject,
+    updateSubject,
+    removeSubject,
     markAttendance,
     updateTargetPercentage,
     getSessionsForDay,
   } = useAttendance();
 
-  const handleMarkAttended = (subjectId: string, subjectName: string) => {
-    markAttendance(subjectId, true);
-    toast.success(`Marked as attended`, {
-      description: subjectName,
-    });
+  const [gradesSubject, setGradesSubject] = useState<{
+    id: string;
+    name: string;
+    color: string;
+  } | null>(null);
+
+  const handleMarkAttended = async (subjectId: string, subjectName: string) => {
+    const success = await markAttendance(subjectId, true);
+    if (success) {
+      toast.success(`Marked as attended`, {
+        description: subjectName,
+      });
+    }
   };
 
-  const handleMarkMissed = (subjectId: string, subjectName: string) => {
-    markAttendance(subjectId, false);
-    toast.error(`Marked as missed`, {
-      description: subjectName,
-    });
+  const handleMarkMissed = async (subjectId: string, subjectName: string) => {
+    const success = await markAttendance(subjectId, false);
+    if (success) {
+      toast.error(`Marked as missed`, {
+        description: subjectName,
+      });
+    }
   };
 
-  const handleAddSubject = (
+  const handleAddSubject = async (
     name: string, 
     code: string, 
     credits: number, 
     sessions: Parameters<typeof addSubject>[3]
   ) => {
-    addSubject(name, code, credits, sessions);
-    toast.success('Subject added!', {
-      description: `${name} (${code}) has been added to your timetable.`,
-    });
+    const result = await addSubject(name, code, credits, sessions);
+    if (result) {
+      toast.success('Subject added!', {
+        description: `${name} (${code}) has been added to your timetable.`,
+      });
+    }
   };
 
+  const handleUpdateSubject = async (subjectId: string, updates: { name?: string; code?: string }) => {
+    const success = await updateSubject(subjectId, updates);
+    if (success) {
+      toast.success('Subject updated!');
+    }
+    return success;
+  };
+
+  const handleDeleteSubject = async (subjectId: string, subjectName: string) => {
+    const success = await removeSubject(subjectId);
+    if (success) {
+      toast.success('Subject deleted', {
+        description: `${subjectName} has been removed.`,
+      });
+    }
+    return success;
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background flex flex-col">
       <Header 
         overallAttendance={overallAttendance}
         totalBunkable={totalBunkable}
         targetPercentage={settings.targetPercentage}
       />
       
-      <main className="container mx-auto px-4 py-8 space-y-8">
+      <main className="container mx-auto px-4 py-8 space-y-8 flex-1">
         {/* Hero Section */}
         <motion.section
           initial={{ opacity: 0, y: 20 }}
@@ -91,29 +135,51 @@ const Index = () => {
               <AddSubjectDialog onAdd={handleAddSubject} />
             </div>
             
-            <div className="grid md:grid-cols-2 gap-4">
-              {subjectStats.map((stats, index) => (
-                <motion.div
-                  key={stats.subject.id}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.1 }}
-                >
-                  <SubjectCard
-                    stats={stats}
-                    targetPercentage={settings.targetPercentage}
-                    onMarkAttended={() => handleMarkAttended(stats.subject.id, stats.subject.name)}
-                    onMarkMissed={() => handleMarkMissed(stats.subject.id, stats.subject.name)}
-                  />
-                </motion.div>
-              ))}
-            </div>
+            {subjects.length === 0 ? (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="text-center py-12 border-2 border-dashed border-border rounded-xl"
+              >
+                <p className="text-muted-foreground mb-2">No subjects added yet</p>
+                <p className="text-sm text-muted-foreground">
+                  Click "Add Subject" to start tracking your attendance
+                </p>
+              </motion.div>
+            ) : (
+              <div className="grid md:grid-cols-2 gap-4">
+                {subjectStats.map((stats, index) => (
+                  <motion.div
+                    key={stats.subject.id}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: index * 0.1 }}
+                  >
+                    <SubjectCard
+                      stats={stats}
+                      targetPercentage={settings.targetPercentage}
+                      onMarkAttended={() => handleMarkAttended(stats.subject.id, stats.subject.name)}
+                      onMarkMissed={() => handleMarkMissed(stats.subject.id, stats.subject.name)}
+                      onUpdate={(updates) => handleUpdateSubject(stats.subject.id, updates)}
+                      onDelete={() => handleDeleteSubject(stats.subject.id, stats.subject.name)}
+                      onViewGrades={() => setGradesSubject({
+                        id: stats.subject.id,
+                        name: stats.subject.name,
+                        color: stats.subject.color,
+                      })}
+                    />
+                  </motion.div>
+                ))}
+              </div>
+            )}
 
             {/* Chart */}
-            <AttendanceChart 
-              subjectStats={subjectStats}
-              targetPercentage={settings.targetPercentage}
-            />
+            {subjects.length > 0 && (
+              <AttendanceChart 
+                subjectStats={subjectStats}
+                targetPercentage={settings.targetPercentage}
+              />
+            )}
           </div>
 
           {/* Right Column - Controls & Timetable */}
@@ -131,9 +197,20 @@ const Index = () => {
       {/* Footer */}
       <footer className="border-t border-border mt-16 py-8">
         <div className="container mx-auto px-4 text-center text-sm text-muted-foreground">
-          <p>Attendify — Smart Attendance Planner for Students</p>
+          <p>© 2026 Attendify. All rights reserved.</p>
         </div>
       </footer>
+
+      {/* Grades Dialog */}
+      {gradesSubject && (
+        <GradesDialog
+          open={!!gradesSubject}
+          onOpenChange={(open) => !open && setGradesSubject(null)}
+          subjectId={gradesSubject.id}
+          subjectName={gradesSubject.name}
+          subjectColor={gradesSubject.color}
+        />
+      )}
     </div>
   );
 };
