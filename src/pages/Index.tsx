@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useAttendance } from '@/hooks/useAttendance';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { Header } from '@/components/Header';
 import { StatsOverview } from '@/components/StatsOverview';
 import { SubjectCard } from '@/components/SubjectCard';
@@ -9,6 +10,11 @@ import { TimetableView } from '@/components/TimetableView';
 import { AttendanceChart } from '@/components/AttendanceChart';
 import { AddSubjectDialog } from '@/components/AddSubjectDialog';
 import { GradesDialog } from '@/components/GradesDialog';
+import { MobileNavigation, MobileTab } from '@/components/MobileNavigation';
+import { MobileSubjectsView } from '@/components/MobileSubjectsView';
+import { MobileStatsView } from '@/components/MobileStatsView';
+import { MobileTargetView } from '@/components/MobileTargetView';
+import { MobileTimetableView } from '@/components/MobileTimetableView';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 
@@ -28,6 +34,8 @@ const Index = () => {
     getSessionsForDay,
   } = useAttendance();
 
+  const isMobile = useIsMobile();
+  const [activeTab, setActiveTab] = useState<MobileTab>('subjects');
   const [gradesSubject, setGradesSubject] = useState<{
     id: string;
     name: string;
@@ -92,6 +100,69 @@ const Index = () => {
     );
   }
 
+  // Mobile Layout
+  if (isMobile) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col pb-20">
+        <Header 
+          overallAttendance={overallAttendance}
+          totalBunkable={totalBunkable}
+          targetPercentage={settings.targetPercentage}
+        />
+        
+        <main className="container mx-auto px-4 py-6 flex-1">
+          {activeTab === 'subjects' && (
+            <MobileSubjectsView
+              subjectStats={subjectStats}
+              targetPercentage={settings.targetPercentage}
+              onMarkAttended={handleMarkAttended}
+              onMarkMissed={handleMarkMissed}
+              onUpdate={handleUpdateSubject}
+              onDelete={handleDeleteSubject}
+              onViewGrades={setGradesSubject}
+              onAddSubject={handleAddSubject}
+            />
+          )}
+          
+          {activeTab === 'stats' && (
+            <MobileStatsView
+              overallAttendance={overallAttendance}
+              totalBunkable={totalBunkable}
+              targetPercentage={settings.targetPercentage}
+              totalSubjects={subjects.length}
+              subjectStats={subjectStats}
+            />
+          )}
+          
+          {activeTab === 'target' && (
+            <MobileTargetView
+              targetPercentage={settings.targetPercentage}
+              onTargetChange={updateTargetPercentage}
+            />
+          )}
+          
+          {activeTab === 'timetable' && (
+            <MobileTimetableView getSessionsForDay={getSessionsForDay} />
+          )}
+        </main>
+
+        <MobileNavigation activeTab={activeTab} onTabChange={setActiveTab} />
+
+        {/* Grades Dialog */}
+        {gradesSubject && (
+          <GradesDialog
+            open={!!gradesSubject}
+            onOpenChange={(open) => !open && setGradesSubject(null)}
+            subjectId={gradesSubject.id}
+            subjectName={gradesSubject.name}
+            subjectColor={gradesSubject.color}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // Desktop Layout
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <Header 
